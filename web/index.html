@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Actuarial English Gym</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <strong>Actuarial English Gym</strong>
+        <span>Nexus General Insurance · Reserving</span>
+      </div>
+      <div class="controls">
+        <label class="field">
+          会議
+          <select id="type">
+            <option value="random">おまかせ</option>
+            <option value="ultimate_movement">Ultimate の変動</option>
+            <option value="cl_bf_divergence">Chain Ladder と BF</option>
+            <option value="ifrs17">IFRS 17 の LIC</option>
+            <option value="calibration">定点観測（固定案件）</option>
+          </select>
+        </label>
+        <div class="seg" id="voice" role="group" aria-label="声">
+          <button type="button" data-mode="gemini">Gemini の声</button>
+          <button type="button" data-mode="elevenlabs">ElevenLabs の声</button>
+        </div>
+        <label class="toggle"><input type="checkbox" id="subs" checked /> 字幕</label>
+        <span id="status" class="status"></span>
+      </div>
+    </header>
+
+    <main class="grid">
+      <section class="stage">
+        <div class="avatar" data-pose="normal">
+          <img id="avatar" alt="James Whitfield" />
+          <div class="noimg">JW</div>
+          <div class="plate"><strong>James Whitfield</strong><span>Chief Actuary</span></div>
+        </div>
+        <div class="hud">
+          <div id="timer" class="timer">6:00</div>
+          <div id="phase" class="phase">待機中</div>
+        </div>
+        <div id="decision" class="decision" hidden></div>
+        <div class="actions">
+          <button id="prepare" class="primary">会議資料を受け取る</button>
+          <button id="start" class="primary" hidden>会議を始める</button>
+          <button id="end" class="ghost" hidden>会議を終える</button>
+        </div>
+        <p class="hint">ヘッドホン推奨。スピーカーだと James の声をマイクが拾い、会議が途切れます。</p>
+      </section>
+
+      <section class="side" id="side">
+        <details id="brief" class="brief" open>
+          <summary>Meeting pack</summary>
+          <div id="briefBody" class="brief-body">
+            <p class="empty">「会議資料を受け取る」を押すと、今日の資料がここに出ます。1分で目を通してから会議を始めてください。</p>
+          </div>
+        </details>
+        <div id="chat" class="chat"></div>
+        <div id="review" class="review" hidden></div>
+      </section>
+    </main>
+
+    <div id="toast" class="toast" hidden></div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

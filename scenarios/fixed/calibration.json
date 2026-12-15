@@ -1,0 +1,250 @@
+{
+  "id": "cl_bf_divergence-20261215",
+  "type": "cl_bf_divergence",
+  "driver": "faster_reporting",
+  "title": "Chain ladder vs BF selection",
+  "company": "Nexus General Insurance",
+  "line": "Commercial Property",
+  "valuation": "31 Dec 2025",
+  "seed": 20261215,
+  "created": "2026-12-15T17:24:35",
+  "public": {
+    "headline": "Commercial Property: chain ladder and BF diverge for the two latest accident years (a-priori loss ratio 58%).",
+    "tables": [
+      {
+        "title": "Chain ladder vs Bornhuetter-Ferguson at 31 Dec 2025 (USD m)",
+        "columns": [
+          "AY",
+          "Earned premium",
+          "% developed",
+          "Incurred to date",
+          "CL ultimate",
+          "BF ultimate",
+          "CL - BF"
+        ],
+        "rows": [
+          [
+            2018,
+            93.3,
+            "100%",
+            47.9,
+            47.9,
+            47.9,
+            0.0
+          ],
+          [
+            2019,
+            99.8,
+            "100%",
+            52.3,
+            52.3,
+            52.3,
+            0.0
+          ],
+          [
+            2020,
+            105.0,
+            "100%",
+            73.2,
+            73.5,
+            73.4,
+            0.0
+          ],
+          [
+            2021,
+            109.9,
+            "99%",
+            66.3,
+            67.1,
+            67.0,
+            0.0
+          ],
+          [
+            2022,
+            115.5,
+            "97%",
+            62.8,
+            64.8,
+            64.8,
+            -0.1
+          ],
+          [
+            2023,
+            123.6,
+            "93%",
+            69.6,
+            74.5,
+            74.4,
+            0.2
+          ],
+          [
+            2024,
+            131.3,
+            "84%",
+            83.8,
+            100.1,
+            96.2,
+            3.9
+          ],
+          [
+            2025,
+            135.2,
+            "54%",
+            53.1,
+            97.4,
+            88.8,
+            8.7
+          ]
+        ]
+      },
+      {
+        "title": "Incurred claims triangle (USD m, cumulative)",
+        "columns": [
+          "AY",
+          "12m",
+          "24m",
+          "36m",
+          "48m",
+          "60m",
+          "72m",
+          "84m",
+          "96m"
+        ],
+        "rows": [
+          [
+            2018,
+            25.1,
+            39.6,
+            44.7,
+            46.4,
+            47.3,
+            47.7,
+            47.9,
+            47.9
+          ],
+          [
+            2019,
+            27.8,
+            43.4,
+            48.4,
+            50.6,
+            51.8,
+            52.2,
+            52.3,
+            ""
+          ],
+          [
+            2020,
+            41.6,
+            61.7,
+            69.0,
+            71.4,
+            72.7,
+            73.2,
+            "",
+            ""
+          ],
+          [
+            2021,
+            38.8,
+            56.4,
+            62.6,
+            65.1,
+            66.3,
+            "",
+            "",
+            ""
+          ],
+          [
+            2022,
+            34.9,
+            54.6,
+            60.7,
+            62.8,
+            "",
+            "",
+            "",
+            ""
+          ],
+          [
+            2023,
+            41.3,
+            62.7,
+            69.6,
+            "",
+            "",
+            "",
+            "",
+            ""
+          ],
+          [
+            2024,
+            51.9,
+            83.8,
+            "",
+            "",
+            "",
+            "",
+            "",
+            ""
+          ],
+          [
+            2025,
+            53.1,
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            ""
+          ]
+        ]
+      }
+    ],
+    "ask": "Select the method and the booked ultimate for AY2024 and AY2025."
+  },
+  "hidden": {
+    "opening_hint": "Open by pointing at the gap between the two methods for the latest years and asking which one the user would book, and why.",
+    "facts": [
+      {
+        "id": "F1",
+        "text": "A new online claims portal went live in January 2024. Average notification lag fell from 41 to 23 days."
+      },
+      {
+        "id": "F2",
+        "text": "Claims are being reported earlier, not more claims overall. The chain ladder treats early reporting as deterioration, so it overstates AY2025 (CL 97.4 vs BF 88.8)."
+      },
+      {
+        "id": "F3",
+        "text": "Average incurred per reported claim is flat."
+      },
+      {
+        "id": "F4",
+        "text": "The development pattern for 2024 onwards should be expected to be faster than the historical factors."
+      }
+    ],
+    "new_data": {
+      "title": "Claim counts reported at 12 months",
+      "lines": [
+        "AY2023: 1,840   AY2024: 2,310   AY2025: 2,290",
+        "Average incurred per claim at 12 months: about USD 9.1k in all three years."
+      ]
+    },
+    "premise_change": "The Regional CEO has asked whether we can book the lower of the two methods for AY2025 to protect the 2025 result.",
+    "decision": "BF (or a blend leaning to BF) for AY2024-2025, and a plan to re-examine the development pattern.",
+    "strong_answer": [
+      "Name the reporting speed change as the cause of the gap.",
+      "Use the claim counts and flat average incurred as evidence.",
+      "Prefer BF at low maturity; revisit the pattern rather than trusting old factors.",
+      "Say what would change the view next quarter."
+    ],
+    "steal_sentences": [
+      "The gap between the two methods is mainly a reporting speed issue, not a deterioration.",
+      "The a-priori loss ratio is out of date, because it was set before the rate reductions.",
+      "I'm comfortable with the BF for 2025, but I'd move to the chain ladder from 24 months.",
+      "If we book the BF here, we're effectively ignoring the rate cuts.",
+      "At twelve months the chain ladder is very sensitive, so I'd give more weight to the BF."
+    ]
+  }
+}
