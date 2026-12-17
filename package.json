@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -n server,web -c blue,green \"node --watch-path=server server/index.mjs\" \"vite\"",
-    "build": "vite build",
+    "build": "vite build && node scripts/prepare_dist.mjs && node scripts/vendor_python.mjs",
     "start": "vite build && node server/index.mjs",
     "scenario": "python scripts/generate_scenario.py",
     "check": "node --check server/index.mjs && python scripts/generate_scenario.py --check"

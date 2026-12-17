@@ -1,8 +1,12 @@
 node_modules/
 dist/
+public/
+vendor/
+server/image-list.json
 .env.local
 .env*.local
 
 # 録音・学習履歴・毎回生成する会議資料は手元だけに置く
 audio/
 data/
+.vercel

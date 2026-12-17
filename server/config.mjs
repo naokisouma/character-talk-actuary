@@ -1,12 +1,17 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 
-export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// Vercel ではファイルが関数の作業ディレクトリに置かれる。
+export const ROOT = process.env.VERCEL ? process.cwd() : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 dotenv.config({ path: path.join(ROOT, '.env.local'), quiet: true });
 
 const env = (name, fallback = '') => (process.env[name] || '').trim() || fallback;
+
+const vendoredPython = path.join(ROOT, 'vendor', 'python', 'bin', 'python3');
+const dataRoot = process.env.VERCEL ? '/tmp/actuarial-gym' : path.join(ROOT, 'data');
 
 export const config = {
   port: Number(env('PORT', '8787')),
@@ -19,15 +24,16 @@ export const config = {
   elevenKey: env('ELEVENLABS_API_KEY'),
   elevenVoice: env('ELEVENLABS_VOICE_ID'),
   elevenModel: 'eleven_flash_v2_5',
-  python: env('PYTHON', process.platform === 'win32' ? 'python' : 'python3'),
+  python: env('PYTHON', existsSync(vendoredPython) ? vendoredPython : process.platform === 'win32' ? 'python' : 'python3'),
 };
 
 export const paths = {
   images: path.join(ROOT, 'images'),
+  imageList: path.join(ROOT, 'server', 'image-list.json'),
   scenarios: path.join(ROOT, 'scenarios'),
-  data: path.join(ROOT, 'data'),
-  sessions: path.join(ROOT, 'data', 'sessions'),
-  weaknesses: path.join(ROOT, 'data', 'weaknesses.json'),
-  metrics: path.join(ROOT, 'data', 'metrics.jsonl'),
+  data: dataRoot,
+  sessions: path.join(dataRoot, 'sessions'),
+  weaknesses: path.join(dataRoot, 'weaknesses.json'),
+  metrics: path.join(dataRoot, 'metrics.jsonl'),
   dist: path.join(ROOT, 'dist'),
 };
