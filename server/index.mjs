@@ -1,7 +1,9 @@
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import express from 'express';
 import { GoogleGenAI, Modality } from '@google/genai';
 import { ROOT, config, paths } from './config.mjs';
@@ -14,6 +16,9 @@ app.use(express.json({ limit: '2mb' }));
 app.use('/images', express.static(paths.images));
 
 const fail = (res, status, message) => res.status(status).json({ error: message });
+const geminiMissing = process.env.VERCEL
+  ? 'GEMINI_API_KEY が未設定です。Vercel の環境変数に入れて再デプロイしてください'
+  : '.env.local の GEMINI_API_KEY が空です';
 
 function runPython(args) {
   return new Promise((resolve, reject) => {
@@ -35,10 +40,40 @@ app.get('/api/status', (_req, res) => {
   });
 });
 
+const imageName = (f) => /\.(png|jpe?g|webp|svg)$/i.test(f);
+
 app.get('/api/images', async (_req, res) => {
-  const files = await fs.readdir(paths.images).catch(() => []);
-  res.json(files.filter((f) => /\.(png|jpe?g|webp|svg)$/i.test(f)));
+  const fromDisk = (await fs.readdir(paths.images).catch(() => [])).filter(imageName);
+  if (fromDisk.length) return res.json(fromDisk);
+  const listed = JSON.parse(await fs.readFile(paths.imageList, 'utf8').catch(() => '[]'));
+  res.json(listed.filter(imageName));
 });
+
+// サーバーレスでは資料を書いたインスタンスと次のリクエストが別になる。資料は Cookie にも載せる。
+function rememberScenario(res, id, type, scenario) {
+  const payload = gzipSync(JSON.stringify({ id, type, scenario })).toString('base64url');
+  const secure = process.env.VERCEL ? '; Secure' : '';
+  res.append('Set-Cookie', `gym_scenario=${payload}; HttpOnly; Path=/; Max-Age=7200; SameSite=Lax${secure}`);
+}
+
+function scenarioPack(req) {
+  const header = req.headers.cookie || '';
+  const match = header.match(/(?:^|;\s*)gym_scenario=([^;]+)/);
+  if (!match) return null;
+  try {
+    return JSON.parse(gunzipSync(Buffer.from(decodeURIComponent(match[1]), 'base64url')).toString('utf8'));
+  } catch {
+    return null;
+  }
+}
+
+async function loadScenario(req, id) {
+  const saved = await store.loadScenario(id);
+  if (saved) return saved;
+  const packed = scenarioPack(req);
+  if (packed?.id === id) return packed.scenario;
+  return null;
+}
 
 app.get('/api/history', async (_req, res) => {
   res.json(await store.history());
@@ -58,6 +93,7 @@ app.post('/api/session/prepare', async (req, res) => {
     }
     const scenario = await store.loadScenario(id);
     await store.saveSession(id, { id, type, scenarioId: scenario.id, preparedAt: new Date().toISOString() });
+    rememberScenario(res, id, type, scenario);
     res.json({
       sessionId: id,
       calibration: type === 'calibration',
@@ -77,12 +113,12 @@ app.post('/api/session/prepare', async (req, res) => {
 });
 
 app.post('/api/session/:id/token', async (req, res) => {
-  if (!config.geminiKey) return fail(res, 400, '.env.local の GEMINI_API_KEY が空です');
+  if (!config.geminiKey) return fail(res, 400, geminiMissing);
   const voiceMode = req.body?.voiceMode === 'elevenlabs' ? 'elevenlabs' : 'gemini';
   if (voiceMode === 'elevenlabs' && !(config.elevenKey && config.elevenVoice)) {
     return fail(res, 400, '.env.local の ELEVENLABS_API_KEY と ELEVENLABS_VOICE_ID を入れてください');
   }
-  const scenario = await store.loadScenario(req.params.id);
+  const scenario = await loadScenario(req, req.params.id);
   if (!scenario) return fail(res, 404, 'session not found');
 
   try {
@@ -153,9 +189,9 @@ app.post('/api/speak', async (req, res) => {
 });
 
 app.post('/api/session/:id/review', async (req, res) => {
-  if (!config.geminiKey) return fail(res, 400, '.env.local の GEMINI_API_KEY が空です');
+  if (!config.geminiKey) return fail(res, 400, geminiMissing);
   const id = req.params.id;
-  const scenario = await store.loadScenario(id);
+  const scenario = await loadScenario(req, id);
   if (!scenario) return fail(res, 404, 'session not found');
   const { transcript = [], excluded = [], metrics = {}, decision = null } = req.body || {};
   if (!transcript.some((t, i) => t.role === 'user' && !excluded.includes(i))) {
@@ -163,7 +199,9 @@ app.post('/api/session/:id/review', async (req, res) => {
   }
   try {
     const review = await reviewMeeting({ scenario, transcript, excluded, metrics, decision });
+    const packed = scenarioPack(req);
     const session = await store.saveSession(id, { endedAt: new Date().toISOString(), transcript, excluded, metrics, decision });
+    const sessionType = session.type || (packed?.id === id ? packed.type : '');
     await store.saveReview(id, review);
     await store.addWeaknesses(review.weaknesses, id);
     const userWords = metrics.userWords || 0;
@@ -171,7 +209,7 @@ app.post('/api/session/:id/review', async (req, res) => {
       sessionId: id,
       date: new Date().toISOString(),
       type: scenario.type,
-      calibration: session.type === 'calibration',
+      calibration: sessionType === 'calibration',
       voiceMode: session.voiceMode,
       latencyMedianSec: metrics.latencyMedianSec ?? null,
       wpm: metrics.wpm ?? null,
@@ -192,7 +230,15 @@ if (existsSync(paths.dist)) {
   app.use(express.static(paths.dist));
 }
 
-app.listen(config.port, () => {
-  console.log(`Actuarial English Gym server: http://localhost:${config.port}`);
-  if (!config.geminiKey) console.log('GEMINI_API_KEY が .env.local にまだありません');
-});
+export default app;
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (isMain) {
+  app.listen(config.port, () => {
+    console.log(`Actuarial English Gym server: http://localhost:${config.port}`);
+    if (!config.geminiKey) console.log(geminiMissing);
+    if (!(config.elevenKey && config.elevenVoice)) {
+      console.log('ElevenLabs は未設定です。.env.local に ELEVENLABS_API_KEY と ELEVENLABS_VOICE_ID を入れてください');
+    }
+  });
+}

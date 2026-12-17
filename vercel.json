@@ -1,0 +1,9 @@
+{
+  "buildCommand": "npm run build",
+  "functions": {
+    "api/**/*.mjs": {
+      "includeFiles": "{character.md,user_profile.md,meeting_rules.md,scenario_rules.md,evaluation_rules.md,scenarios/**,scripts/generate_scenario.py,server/image-list.json,vendor/python/**}",
+      "maxDuration": 60
+    }
+  }
+}

@@ -489,7 +489,15 @@ async function loadStatus() {
   if (state.voiceMode === 'elevenlabs' && !state.status.elevenlabs) state.voiceMode = 'gemini';
   const pill = (ok, label) => `<span class="pill ${ok ? 'ok' : 'no'}">${label}</span>`;
   $('#status').innerHTML = pill(state.status.gemini, 'Gemini') + pill(state.status.elevenlabs, 'ElevenLabs');
-  if (!state.status.gemini) toast('.env.local の GEMINI_API_KEY を入れて、サーバーを起動し直してください。', 10000);
+  if (!state.status.gemini) {
+    const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+    toast(
+      local
+        ? '.env.local の GEMINI_API_KEY を入れて、サーバーを起動し直してください。'
+        : 'GEMINI_API_KEY が未設定です。Vercel の環境変数に入れて、再デプロイしてください。',
+      10000,
+    );
+  }
   renderVoice();
   setPhase(state.phase, $('#phase').textContent);
 }
