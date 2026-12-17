@@ -195,4 +195,7 @@ if (existsSync(paths.dist)) {
 app.listen(config.port, () => {
   console.log(`Actuarial English Gym server: http://localhost:${config.port}`);
   if (!config.geminiKey) console.log('GEMINI_API_KEY が .env.local にまだありません');
+  if (!(config.elevenKey && config.elevenVoice)) {
+    console.log('ElevenLabs は未設定です。.env.local に ELEVENLABS_API_KEY と ELEVENLABS_VOICE_ID を入れてください');
+  }
 });
