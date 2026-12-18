@@ -494,7 +494,7 @@ async function loadStatus() {
     toast(
       local
         ? '.env.local の GEMINI_API_KEY を入れて、サーバーを起動し直してください。'
-        : 'GEMINI_API_KEY が未設定です。Vercel の環境変数に入れて、再デプロイしてください。',
+        : 'GEMINI_API_KEY が未設定です。',
       10000,
     );
   }

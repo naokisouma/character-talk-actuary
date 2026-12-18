@@ -10,15 +10,26 @@ import { ROOT, config, paths } from './config.mjs';
 import { store } from './store.mjs';
 import { buildSystemPrompt, tools } from './prompt.mjs';
 import { reviewMeeting } from './review.mjs';
+import { getIdentity } from '../cursor/identity.js';
 
 const app = express();
 app.use(express.json({ limit: '2mb' }));
 app.use('/images', express.static(paths.images));
 
 const fail = (res, status, message) => res.status(status).json({ error: message });
-const geminiMissing = process.env.VERCEL
-  ? 'GEMINI_API_KEY が未設定です。Vercel の環境変数に入れて再デプロイしてください'
-  : '.env.local の GEMINI_API_KEY が空です';
+const geminiMissing = process.env.CURSOR_APP_ID
+  ? 'GEMINI_API_KEY が未設定です'
+  : process.env.VERCEL
+    ? 'GEMINI_API_KEY が未設定です。Vercel の環境変数に入れて再デプロイしてください'
+    : '.env.local の GEMINI_API_KEY が空です';
+
+async function allowPaid(req, res) {
+  if (!process.env.CURSOR_APP_ID) return true;
+  const identity = await getIdentity(req);
+  if (identity.verified) return true;
+  fail(res, 401, 'サインインが必要です');
+  return false;
+}
 
 function runPython(args) {
   return new Promise((resolve, reject) => {
@@ -52,7 +63,7 @@ app.get('/api/images', async (_req, res) => {
 // サーバーレスでは資料を書いたインスタンスと次のリクエストが別になる。資料は Cookie にも載せる。
 function rememberScenario(res, id, type, scenario) {
   const payload = gzipSync(JSON.stringify({ id, type, scenario })).toString('base64url');
-  const secure = process.env.VERCEL ? '; Secure' : '';
+  const secure = process.env.VERCEL || process.env.CURSOR_APP_ID ? '; Secure' : '';
   res.append('Set-Cookie', `gym_scenario=${payload}; HttpOnly; Path=/; Max-Age=7200; SameSite=Lax${secure}`);
 }
 
@@ -113,10 +124,11 @@ app.post('/api/session/prepare', async (req, res) => {
 });
 
 app.post('/api/session/:id/token', async (req, res) => {
+  if (!(await allowPaid(req, res))) return;
   if (!config.geminiKey) return fail(res, 400, geminiMissing);
   const voiceMode = req.body?.voiceMode === 'elevenlabs' ? 'elevenlabs' : 'gemini';
   if (voiceMode === 'elevenlabs' && !(config.elevenKey && config.elevenVoice)) {
-    return fail(res, 400, '.env.local の ELEVENLABS_API_KEY と ELEVENLABS_VOICE_ID を入れてください');
+    return fail(res, 400, 'ELEVENLABS_API_KEY と ELEVENLABS_VOICE_ID が未設定です');
   }
   const scenario = await loadScenario(req, req.params.id);
   if (!scenario) return fail(res, 404, 'session not found');
@@ -158,6 +170,7 @@ app.post('/api/session/:id/token', async (req, res) => {
 });
 
 app.post('/api/speak', async (req, res) => {
+  if (!(await allowPaid(req, res))) return;
   const text = String(req.body?.text || '').trim().slice(0, 600);
   if (!text) return fail(res, 400, 'empty text');
   if (!(config.elevenKey && config.elevenVoice)) return fail(res, 400, 'ElevenLabs is not configured');
@@ -189,6 +202,7 @@ app.post('/api/speak', async (req, res) => {
 });
 
 app.post('/api/session/:id/review', async (req, res) => {
+  if (!(await allowPaid(req, res))) return;
   if (!config.geminiKey) return fail(res, 400, geminiMissing);
   const id = req.params.id;
   const scenario = await loadScenario(req, id);
