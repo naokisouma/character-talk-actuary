@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import express from 'express';
 import { GoogleGenAI, Modality } from '@google/genai';
@@ -13,7 +14,7 @@ import { reviewMeeting } from './review.mjs';
 import { getIdentity } from '../cursor/identity.js';
 
 const app = express();
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '128kb' }));
 app.use('/images', express.static(paths.images));
 
 const fail = (res, status, message) => res.status(status).json({ error: message });
@@ -24,11 +25,34 @@ const geminiMissing = process.env.CURSOR_APP_ID
     : '.env.local の GEMINI_API_KEY が空です';
 
 async function caller(req, res) {
-  if (!process.env.CURSOR_APP_ID) return 'local';
   const identity = await getIdentity(req);
   if (identity.verified && identity.sub) return identity.sub;
   fail(res, 401, 'サインインが必要です');
   return null;
+}
+
+const hits = new Map();
+function overLimit(owner, action, max, windowMs) {
+  const key = `${owner}:${action}`;
+  const now = Date.now();
+  const recent = (hits.get(key) || []).filter((t) => now - t < windowMs);
+  if (recent.length >= max) {
+    hits.set(key, recent);
+    return true;
+  }
+  recent.push(now);
+  hits.set(key, recent);
+  return false;
+}
+
+async function paidCaller(req, res, action, max) {
+  const owner = await caller(req, res);
+  if (!owner) return null;
+  if (overLimit(owner, action, max, 60 * 60 * 1000)) {
+    fail(res, 429, 'しばらく待ってからもう一度試してください');
+    return null;
+  }
+  return owner;
 }
 
 function runPython(args) {
@@ -93,10 +117,10 @@ app.get('/api/history', async (req, res) => {
 });
 
 app.post('/api/session/prepare', async (req, res) => {
-  const owner = await caller(req, res);
+  const owner = await paidCaller(req, res, 'prepare', 30);
   if (!owner) return;
   const type = req.body?.type || 'random';
-  const id = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-');
+  const id = randomBytes(16).toString('hex');
   try {
     let scenario;
     if (type === 'calibration') {
@@ -131,7 +155,7 @@ app.post('/api/session/prepare', async (req, res) => {
 });
 
 app.post('/api/session/:id/token', async (req, res) => {
-  const owner = await caller(req, res);
+  const owner = await paidCaller(req, res, 'token', 20);
   if (!owner) return;
   if (!config.geminiKey) return fail(res, 400, geminiMissing);
   const voiceMode = req.body?.voiceMode === 'elevenlabs' ? 'elevenlabs' : 'gemini';
@@ -178,7 +202,7 @@ app.post('/api/session/:id/token', async (req, res) => {
 });
 
 app.post('/api/speak', async (req, res) => {
-  if (!(await caller(req, res))) return;
+  if (!(await paidCaller(req, res, 'speak', 180))) return;
   const text = String(req.body?.text || '').trim().slice(0, 600);
   if (!text) return fail(res, 400, 'empty text');
   if (!(config.elevenKey && config.elevenVoice)) return fail(res, 400, 'ElevenLabs is not configured');
@@ -210,7 +234,7 @@ app.post('/api/speak', async (req, res) => {
 });
 
 app.post('/api/session/:id/review', async (req, res) => {
-  const owner = await caller(req, res);
+  const owner = await paidCaller(req, res, 'review', 20);
   if (!owner) return;
   if (!config.geminiKey) return fail(res, 400, geminiMissing);
   const id = req.params.id;
