@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { sql } from './db.mjs';
@@ -101,6 +102,31 @@ export const store = {
         );
       }
     }
+  },
+
+  async cookieSecret() {
+    const rows = await sql(`select value from app_kv where id = 'cookie'`);
+    if (rows[0]?.value) return Buffer.from(rows[0].value, 'base64url');
+    const value = randomBytes(32).toString('base64url');
+    await sql(`insert into app_kv (id, value) values ('cookie', $1) on conflict (id) do nothing`, [value]);
+    const again = await sql(`select value from app_kv where id = 'cookie'`);
+    return Buffer.from(again[0].value, 'base64url');
+  },
+
+  async charge(owner, action, max, chars = 0, charMax = 0) {
+    const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const rows = await sql(
+      `select count(*)::int as n, coalesce(sum(chars), 0)::int as chars
+       from usage_hits
+       where owner = $1 and action = $2 and at > $3`,
+      [owner, action, since],
+    );
+    const n = Number(rows[0]?.n ?? 0);
+    const used = Number(rows[0]?.chars ?? 0);
+    if (n >= max || (charMax > 0 && used + chars > charMax)) return false;
+    await sql('insert into usage_hits (owner, action, chars) values ($1, $2, $3)', [owner, action, chars]);
+    await sql('delete from usage_hits where at < $1', [new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()]);
+    return true;
   },
 
   async pickCarryOver(owner, sessionId, count = 2) {

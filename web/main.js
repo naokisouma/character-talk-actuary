@@ -434,16 +434,28 @@ async function score() {
 function renderReview(r, m, history) {
   const errorsPer100 = m.userWords ? +((r.error_count / m.userWords) * 100).toFixed(1) : null;
   const label = { grammar: '文法', word_choice: '語の選択', collocation: 'コロケーション', technical: '専門', suggestion: '言い換え' };
-  const item = (it) => `<li class="item ${it.kind}">
-      <div class="kind">${label[it.kind] || it.kind}</div>
+  const kinds = new Set(['grammar', 'word_choice', 'collocation', 'technical', 'suggestion']);
+  const item = (it) => {
+    const kind = kinds.has(it.kind) ? it.kind : 'suggestion';
+    return `<li class="item ${kind}">
+      <div class="kind">${label[kind]}</div>
       <div class="said">${esc(it.said)}</div>
-      ${it.kind !== 'suggestion' ? `<div class="fix">${esc(it.corrected)}</div>` : ''}
+      ${kind !== 'suggestion' ? `<div class="fix">${esc(it.corrected)}</div>` : ''}
       <div class="better">${esc(it.better)}</div>
       <div class="why">${esc(it.note_ja)}</div>
     </li>`;
+  };
   const errors = r.items.filter((i) => i.kind !== 'suggestion');
   const suggestions = r.items.filter((i) => i.kind === 'suggestion');
-  const bar = (name, v) => `<div class="score"><span>${name}</span><div class="bar"><i style="width:${(v / 5) * 100}%"></i></div><b>${v}</b></div>`;
+  const scoreOf = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(0, Math.min(5, Math.round(n))) : 0;
+  };
+  const bar = (name, v) => {
+    const n = scoreOf(v);
+    return `<div class="score"><span>${name}</span><div class="bar"><i style="width:${(n / 5) * 100}%"></i></div><b>${n}</b></div>`;
+  };
+  const cell = (v) => esc(v ?? '–');
   const hist = (history || []).slice(-10).reverse();
 
   $('#review').innerHTML = `
@@ -473,7 +485,7 @@ function renderReview(r, m, history) {
     <table class="history"><thead><tr><th>日付</th><th>種類</th><th>反応(秒)</th><th>WPM</th><th>誤り/100語</th><th>簡潔</th><th>論理</th><th>専門</th><th>対応</th></tr></thead>
     <tbody>${hist
       .map(
-        (h) => `<tr class="${h.calibration ? 'cal' : ''}"><td>${esc(h.date.slice(5, 16).replace('T', ' '))}</td><td>${h.calibration ? '定点' : esc(h.type)}</td><td>${h.latencyMedianSec ?? '–'}</td><td>${h.wpm ?? '–'}</td><td>${h.errorsPer100 ?? '–'}</td><td>${h.conciseness}</td><td>${h.logic}</td><td>${h.technical_accuracy}</td><td>${h.adaptability}</td></tr>`,
+        (h) => `<tr class="${h.calibration ? 'cal' : ''}"><td>${esc(String(h.date || '').slice(5, 16).replace('T', ' '))}</td><td>${h.calibration ? '定点' : esc(h.type)}</td><td>${cell(h.latencyMedianSec)}</td><td>${cell(h.wpm)}</td><td>${cell(h.errorsPer100)}</td><td>${cell(h.conciseness)}</td><td>${cell(h.logic)}</td><td>${cell(h.technical_accuracy)}</td><td>${cell(h.adaptability)}</td></tr>`,
       )
       .join('')}</tbody></table>`;
 }
