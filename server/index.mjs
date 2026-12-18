@@ -13,7 +13,7 @@ import { reviewMeeting } from './review.mjs';
 import { getIdentity } from '../cursor/identity.js';
 
 const app = express();
-app.use(express.json({ limit: '32kb' }));
+app.use(express.json({ limit: '64kb' }));
 app.use('/images', express.static(paths.images));
 
 const fail = (res, status, message) => res.status(status).json({ error: message });
@@ -331,7 +331,7 @@ app.post('/api/session/:id/review', async (req, res) => {
     });
     res.json({ review, history: await store.history(owner) });
   } catch (e) {
-    console.error('review failed');
+    console.error('review failed', e?.status || e?.code || e?.name || 'error');
     fail(res, 502, '採点に失敗しました');
   }
 });

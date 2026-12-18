@@ -5,50 +5,50 @@ import { ROOT, config } from './config.mjs';
 import { publicText } from './prompt.mjs';
 
 const schema = {
-  type: 'OBJECT',
+  type: 'object',
   properties: {
     items: {
-      type: 'ARRAY',
+      type: 'array',
       items: {
-        type: 'OBJECT',
+        type: 'object',
         properties: {
-          kind: { type: 'STRING', enum: ['grammar', 'word_choice', 'collocation', 'technical', 'suggestion'] },
-          said: { type: 'STRING' },
-          corrected: { type: 'STRING' },
-          better: { type: 'STRING' },
-          note_ja: { type: 'STRING' },
+          kind: { type: 'string', enum: ['grammar', 'word_choice', 'collocation', 'technical', 'suggestion'] },
+          said: { type: 'string' },
+          corrected: { type: 'string' },
+          better: { type: 'string' },
+          note_ja: { type: 'string' },
         },
         required: ['kind', 'said', 'corrected', 'better', 'note_ja'],
       },
     },
-    error_count: { type: 'INTEGER' },
+    error_count: { type: 'integer' },
     scores: {
-      type: 'OBJECT',
+      type: 'object',
       properties: {
-        conciseness: { type: 'INTEGER' },
-        logic: { type: 'INTEGER' },
-        technical_accuracy: { type: 'INTEGER' },
-        adaptability: { type: 'INTEGER' },
+        conciseness: { type: 'integer' },
+        logic: { type: 'integer' },
+        technical_accuracy: { type: 'integer' },
+        adaptability: { type: 'integer' },
       },
       required: ['conciseness', 'logic', 'technical_accuracy', 'adaptability'],
     },
-    decision_reached: { type: 'BOOLEAN' },
-    first_two_sentences_have_number_and_driver: { type: 'BOOLEAN' },
-    model_answer: { type: 'STRING' },
-    steal_sentence: { type: 'STRING' },
+    decision_reached: { type: 'boolean' },
+    first_two_sentences_have_number_and_driver: { type: 'boolean' },
+    model_answer: { type: 'string' },
+    steal_sentence: { type: 'string' },
     weaknesses: {
-      type: 'ARRAY',
+      type: 'array',
       items: {
-        type: 'OBJECT',
+        type: 'object',
         properties: {
-          pattern: { type: 'STRING' },
-          said: { type: 'STRING' },
-          target: { type: 'STRING' },
+          pattern: { type: 'string' },
+          said: { type: 'string' },
+          target: { type: 'string' },
         },
         required: ['pattern', 'said', 'target'],
       },
     },
-    summary_ja: { type: 'STRING' },
+    summary_ja: { type: 'string' },
   },
   required: [
     'items', 'error_count', 'scores', 'decision_reached',
@@ -75,7 +75,7 @@ export async function reviewMeeting({ scenario, transcript, excluded, metrics, d
     '# Meeting pack the user saw',
     publicText(scenario),
     '# What a strong answer contains',
-    ...scenario.hidden.strong_answer.map((s) => `- ${s}`),
+    ...(Array.isArray(scenario?.hidden?.strong_answer) ? scenario.hidden.strong_answer : []).map((s) => `- ${s}`),
     '# Decision recorded by James',
     decision ? `${decision.decision} (reached: ${decision.reached})` : 'none',
     '# Measured by the app',
@@ -90,9 +90,20 @@ export async function reviewMeeting({ scenario, transcript, excluded, metrics, d
     config: {
       systemInstruction: rules,
       responseMimeType: 'application/json',
-      responseSchema: schema,
-      temperature: 0.2,
+      responseJsonSchema: schema,
     },
   });
-  return JSON.parse(res.text);
+  const text = String(res.text || '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '');
+  const review = JSON.parse(text);
+  if (!review || typeof review !== 'object') throw new Error('bad review');
+  review.items = Array.isArray(review.items) ? review.items : [];
+  review.weaknesses = Array.isArray(review.weaknesses) ? review.weaknesses : [];
+  review.scores = review.scores && typeof review.scores === 'object' ? review.scores : {};
+  if (!Number.isFinite(Number(review.error_count))) {
+    review.error_count = review.items.filter((item) => item?.kind !== 'suggestion').length;
+  }
+  return review;
 }
