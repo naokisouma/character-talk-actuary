@@ -264,10 +264,10 @@ app.post('/api/speak', async (req, res) => {
   res.on('close', () => ctrl.abort());
   try {
     const r = await fetch(
-      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(config.elevenVoice)}/stream?output_format=mp3_44100_128`,
+      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(config.elevenVoice)}/stream?output_format=pcm_24000&optimize_streaming_latency=3`,
       {
         method: 'POST',
-        headers: { 'xi-api-key': config.elevenKey, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+        headers: { 'xi-api-key': config.elevenKey, 'Content-Type': 'application/json', Accept: 'application/octet-stream' },
         body: JSON.stringify({ text, model_id: config.elevenModel }),
         signal: ctrl.signal,
       },
@@ -276,7 +276,10 @@ app.post('/api/speak', async (req, res) => {
       await r.body?.cancel();
       return fail(res, 502, '読み上げに失敗しました');
     }
-    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('X-Sample-Rate', '24000');
+    res.setHeader('Cache-Control', 'no-store');
+    res.flushHeaders();
     for await (const chunk of r.body) res.write(chunk);
     res.end();
   } catch (e) {

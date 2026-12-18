@@ -49,17 +49,41 @@ export function toBase64(buffer) {
   return btoa(s);
 }
 
+function pcmBytesToBuffer(ctx, bytes, sampleRate) {
+  const n = bytes.byteLength >> 1;
+  const audio = ctx.createBuffer(1, Math.max(1, n), sampleRate);
+  const ch = audio.getChannelData(0);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, n * 2);
+  for (let i = 0; i < n; i++) ch[i] = view.getInt16(i * 2, true) / 0x8000;
+  return audio;
+}
+
 function pcm24kToBuffer(ctx, b64) {
   const bin = atob(b64);
-  const n = bin.length >> 1;
-  const audio = ctx.createBuffer(1, n, 24000);
-  const ch = audio.getChannelData(0);
-  for (let i = 0; i < n; i++) {
-    let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8);
-    if (v >= 0x8000) v -= 0x10000;
-    ch[i] = v / 0x8000;
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return pcmBytesToBuffer(ctx, bytes, 24000);
+}
+
+function takeSpeakable(pending, forceTail) {
+  const sentences = [];
+  let rest = pending;
+  while (rest) {
+    const sentenceEnd = rest.match(/^([\s\S]*?[.!?]+["')\]]*)(\s+|$)/);
+    if (sentenceEnd && sentenceEnd[1].trim().length >= 8 && (sentenceEnd[2] || forceTail)) {
+      sentences.push(sentenceEnd[1].trim());
+      rest = rest.slice(sentenceEnd[0].length);
+      continue;
+    }
+    const clause = rest.match(/^([\s\S]{28,}?[,;:])\s+/);
+    if (clause) {
+      sentences.push(clause[1].trim());
+      rest = rest.slice(clause[0].length);
+      continue;
+    }
+    break;
   }
-  return audio;
+  return { sentences, rest };
 }
 
 class BaseSink {
@@ -144,6 +168,8 @@ export class ElevenLabsSink extends BaseSink {
     this.queue = [];
     this.playing = false;
     this.gen = 0;
+    this.nextTime = 0;
+    this.flushTimer = 0;
     this.ctrl = new AbortController();
     this.onError = opts?.onError || (() => {});
   }
@@ -153,15 +179,22 @@ export class ElevenLabsSink extends BaseSink {
   onText(text) {
     this.turnDone = false;
     this.pending += text;
-    const re = /^([\s\S]*?[.!?])\s+/;
-    let m;
-    while ((m = re.exec(this.pending)) && m[1].trim().length >= 12) {
-      this.enqueue(m[1].trim());
-      this.pending = this.pending.slice(m[0].length);
+    this.flushPending(false);
+    clearTimeout(this.flushTimer);
+    if (/[.!?]["')\]]*$/.test(this.pending.trim())) {
+      this.flushTimer = setTimeout(() => this.flushPending(true), 120);
     }
   }
 
+  flushPending(forceTail) {
+    const taken = takeSpeakable(this.pending, forceTail);
+    this.pending = taken.rest;
+    for (const sentence of taken.sentences) this.enqueue(sentence);
+  }
+
   onTurnComplete() {
+    clearTimeout(this.flushTimer);
+    this.flushPending(true);
     const rest = this.pending.trim();
     this.pending = '';
     if (rest) this.enqueue(rest);
@@ -179,7 +212,7 @@ export class ElevenLabsSink extends BaseSink {
     })
       .then(async (r) => {
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `speak ${r.status}`);
-        return this.engine.ctx.decodeAudioData(await r.arrayBuffer());
+        return r;
       })
       .catch((e) => {
         if (e.name !== 'AbortError') this.onError(e);
@@ -189,27 +222,65 @@ export class ElevenLabsSink extends BaseSink {
     if (!this.playing) this.drain();
   }
 
+  schedulePcm(bytes, sampleRate) {
+    if (bytes.byteLength < 2) return;
+    const ctx = this.engine.ctx;
+    const buffer = pcmBytesToBuffer(ctx, bytes, sampleRate);
+    const when = Math.max(ctx.currentTime + 0.02, this.nextTime || 0);
+    this.play(buffer, when);
+    this.nextTime = when + buffer.duration;
+  }
+
+  async playStream(response, signal, gen) {
+    const sampleRate = Number(response.headers.get('X-Sample-Rate')) || 24000;
+    const reader = response.body.getReader();
+    const minBytes = Math.floor(sampleRate * 0.04) * 2;
+    let carry = new Uint8Array(0);
+    while (gen === this.gen && !signal.aborted) {
+      const { value, done } = await reader.read();
+      if (value?.byteLength) {
+        const merged = new Uint8Array(carry.byteLength + value.byteLength);
+        merged.set(carry, 0);
+        merged.set(value, carry.byteLength);
+        carry = merged;
+      }
+      const usable = carry.byteLength - (carry.byteLength % 2);
+      if (usable >= minBytes || (done && usable >= 2)) {
+        this.schedulePcm(carry.subarray(0, usable), sampleRate);
+        carry = carry.subarray(usable);
+      }
+      if (done) break;
+    }
+  }
+
   async drain() {
     const gen = this.gen;
     this.playing = true;
     while (this.queue.length && gen === this.gen) {
       const signal = this.ctrl.signal;
-      const buffer = await this.queue[0];
+      const response = await this.queue[0];
       if (signal.aborted || gen !== this.gen) break;
       this.queue.shift();
-      if (!buffer) continue;
+      if (!response) continue;
+      try {
+        await this.playStream(response, signal, gen);
+      } catch (e) {
+        if (e.name !== 'AbortError') this.onError(e);
+      }
+    }
+    if (gen !== this.gen) return;
+    if (this.isPlaying()) {
       await new Promise((resolve) => {
-        const src = this.play(buffer, 0);
-        const done = src.onended;
-        src.onended = () => {
-          done();
-          resolve();
+        const wait = () => {
+          if (gen !== this.gen || !this.isPlaying()) resolve();
+          else setTimeout(wait, 30);
         };
-        signal.addEventListener('abort', resolve, { once: true });
+        wait();
       });
     }
     if (gen !== this.gen) return;
     this.playing = false;
+    this.nextTime = 0;
     this.checkIdle();
   }
 
@@ -219,10 +290,12 @@ export class ElevenLabsSink extends BaseSink {
 
   cancel() {
     this.gen++;
+    clearTimeout(this.flushTimer);
     this.ctrl.abort();
     this.ctrl = new AbortController();
     this.queue = [];
     this.pending = '';
+    this.nextTime = 0;
     this.stopAll();
     this.playing = false;
     this.turnDone = true;
