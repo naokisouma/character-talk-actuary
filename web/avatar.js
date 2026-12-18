@@ -2,7 +2,8 @@ const MOUTHS = ['', '-half', '-open'];
 
 // 口の開閉コマは顔全体が別生成なので、画像ごと差し替えると髪・服・背景がちらつく。
 // 閉じた口の絵を土台にして、口のあたりだけを楕円で重ねる。
-const MOUTH = { cy: 0.545, rx: 0.155, ry: 0.09, solid: 0.8 };
+// 唇は画面のおよそ 0.50 の高さにある。楕円が低いと閉じた唇が残り、開いた口と重なる。
+const MOUTH = { cy: 0.5, rx: 0.155, ry: 0.115, solid: 0.8 };
 
 async function loadImage(url) {
   const img = new Image();
@@ -87,7 +88,7 @@ export async function createAvatar(canvas, engine) {
   let smooth = 0;
   let holdUntil = 0;
 
-  const frame = (p, m) => images.get(`${p}${MOUTHS[m]}`) || images.get(p) || images.get(`normal${MOUTHS[m]}`) || images.get('normal');
+  const frame = (p, m) => images.get(`${p}${MOUTHS[m]}`) || images.get(p) || null;
 
   const paintMouth = (talk, cx) => {
     const w = layer.width;
@@ -115,7 +116,7 @@ export async function createAvatar(canvas, engine) {
     ctx.drawImage(base, 0, 0);
     if (mouth > 0) {
       const talk = frame(pose, mouth);
-      if (talk && talk !== base) paintMouth(talk, centers.get(pose) ?? centers.get('normal') ?? 0.51);
+      if (talk && talk !== base) paintMouth(talk, centers.get(pose) ?? 0.51);
     }
     canvas.closest('.avatar')?.setAttribute('data-pose', pose);
   };

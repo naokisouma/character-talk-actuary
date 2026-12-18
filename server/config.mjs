@@ -19,8 +19,8 @@ export const config = {
   liveModel: env('GEMINI_LIVE_MODEL', 'gemini-4-live'),
   liveApiVersion: env('GEMINI_API_VERSION', 'v1beta'),
   geminiVoice: env('GEMINI_VOICE', 'Charon'),
-  // v1 で採点できるモデル。gemini-flash-latest は v1 に無く、別名側も混雑で落ちる。
-  reviewModel: env('GEMINI_REVIEW_MODEL', 'gemini-2.5-flash'),
+  // gemini-2.5-flash は 2026-12-01 から gemini-3.5-flash-lite に回される。採点はその後継を直接呼ぶ。
+  reviewModel: env('GEMINI_REVIEW_MODEL', 'gemini-3.5-flash-lite'),
   elevenKey: env('ELEVENLABS_API_KEY'),
   elevenVoice: env('ELEVENLABS_VOICE_ID'),
   elevenModel: 'eleven_flash_v2_5',
