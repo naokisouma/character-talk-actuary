@@ -7,38 +7,29 @@
   "line": "Commercial Property",
   "valuation": "31 Dec 2025",
   "seed": 20261215,
-  "created": "2026-12-18T01:25:02",
+  "created": "2026-12-18T01:30:24",
   "public": {
-    "headline": "Commercial Property: chain ladder and BF disagree on the two latest years. The a-priori loss ratio is 58%.",
+    "headline": "For accident year 2025, chain ladder is USD 97.4m and Bornhuetter-Ferguson is USD 88.8m.",
     "tables": [
       {
-        "title": "Latest years only, at 31 Dec 2025 (USD m)",
+        "title": "Given",
         "columns": [
-          "AY",
-          "Chain ladder",
-          "Bornhuetter-Ferguson",
-          "Difference"
+          "You already have this"
         ],
         "rows": [
           [
-            2024,
-            100.1,
-            96.2,
-            3.9
+            "The gap is USD 8.7m. Both figures are already calculated."
           ],
           [
-            2025,
-            97.4,
-            88.8,
-            8.7
+            "You are not here to rerun the methods. You are here to say which one you would book."
           ]
         ]
       }
     ],
-    "ask": "Which ultimate do you book for AY2024 and AY2025, and why?"
+    "ask": "Which figure do you book, and how would you defend it in two sentences?"
   },
   "hidden": {
-    "opening_hint": "Open by pointing at the gap between the two methods for the latest years and asking which one the user would book, and why.",
+    "opening_hint": "Open by quoting the two figures already on their screen and asking which one they would book, and how they would say that. Do not ask them to recalculate either method.",
     "facts": [
       {
         "id": "F1",

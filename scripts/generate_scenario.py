@@ -87,6 +87,21 @@ def r1(x):
     return 0.0 if v == 0 else v
 
 
+def discussion_pack(known, ask):
+    # 画面に出すのは、計算済みの事実と、英語で答える質問だけ。
+    return {
+        "headline": known[0],
+        "tables": [
+            {
+                "title": "Given",
+                "columns": ["You already have this"],
+                "rows": [[line] for line in known[1:]],
+            }
+        ],
+        "ask": ask,
+    }
+
+
 def lognormal(rng, sigma):
     return math.exp(rng.gauss(-0.5 * sigma * sigma, sigma))
 
@@ -186,19 +201,16 @@ def ultimate_movement(rng, line):
     underlying = total_move - driver_effect
     total_move = r1(total_move)
 
-    shown = sorted(table_rows, key=lambda row: abs(row[3]), reverse=True)[:2]
-    shown.sort(key=lambda row: row[0])
-    public = {
-        "headline": f"{line['name']}: ultimates are {'up' if total_move >= 0 else 'down'} USD {abs(total_move)}m since the year-end 2024 review.",
-        "tables": [
-            {
-                "title": f"Largest ultimate movements (USD m), {PRIOR_VALUATION} to {VALUATION}",
-                "columns": ["AY", "Prior ultimate", "Current ultimate", "Movement"],
-                "rows": shown,
-            },
+    shown = sorted(table_rows, key=lambda row: abs(row[3]), reverse=True)[:1]
+    year, _prior, _current, movement = shown[0]
+    public = discussion_pack(
+        [
+            f"{line['name']} ultimates are {'up' if total_move >= 0 else 'down'} USD {abs(total_move)}m since last year-end.",
+            f"Accident year {year} moved by USD {movement}m. That is the year to talk about.",
+            "The numbers are already calculated. Do not rebuild them.",
         ],
-        "ask": "Strengthen, release or hold, and by how much?",
-    }
+        "In two sentences, what do you tell the committee: strengthen, release or hold, and why?",
+    )
 
     if driver == "large_loss":
         net_retention = 5.0
@@ -301,17 +313,15 @@ def cl_bf_divergence(rng, line):
         if b["ay"] >= LAST_AY - 1:
             table_rows.append([b["ay"], r1(cl_ult[i]), r1(bf), r1(diff)])
 
-    public = {
-        "headline": f"{line['name']}: chain ladder and BF disagree on the two latest years. The a-priori loss ratio is {elr * 100:.0f}%.",
-        "tables": [
-            {
-                "title": f"Latest years only, at {VALUATION} (USD m)",
-                "columns": ["AY", "Chain ladder", "Bornhuetter-Ferguson", "Difference"],
-                "rows": table_rows,
-            },
+    ay, cl, bf, diff = table_rows[-1]
+    public = discussion_pack(
+        [
+            f"For accident year {ay}, chain ladder is USD {cl}m and Bornhuetter-Ferguson is USD {bf}m.",
+            f"The gap is USD {diff}m. Both figures are already calculated.",
+            "You are not here to rerun the methods. You are here to say which one you would book.",
         ],
-        "ask": f"Which ultimate do you book for AY{LAST_AY - 1} and AY{LAST_AY}, and why?",
-    }
+        "Which figure do you book, and how would you defend it in two sentences?",
+    )
 
     g = {ay: (cl, bf, d) for ay, cl, bf, d in gap_recent}
     if driver == "faster_reporting":
@@ -415,19 +425,14 @@ def ifrs17(rng, line):
     total_open = r1(bel_open + ra_open)
     total_close = r1(closing + ra_close)
 
-    tables = [
-        {
-            "title": f"LIC including risk adjustment, Q4 2025 (USD m)",
-            "columns": ["", "USD m"],
-            "rows": [
-                ["Opening", total_open],
-                ["Closing", total_close],
-                ["Change", r1(total_close - total_open)],
-            ],
-        },
-    ]
-    headline = f"{line['name']}: LIC including the risk adjustment moves from USD {total_open}m to USD {total_close}m."
-    ask = "In two sentences, what moved, and is it an insurance effect or a finance effect?"
+    public = discussion_pack(
+        [
+            f"The liability for incurred claims moved from USD {total_open}m to USD {total_close}m.",
+            "The roll-forward is already done. Do not rebuild it.",
+            "The CFO wants two sentences: what changed, and whether that is an insurance effect or a finance effect.",
+        ],
+        "What do you say to the CFO?",
+    )
 
     if driver == "rate_rise":
         facts = [
@@ -499,7 +504,6 @@ def ifrs17(rng, line):
         "The CFO joins the call for the last two minutes and wants a single sentence he can repeat to the board.",
         "Group finance has just asked for the same explanation by 5pm today, in writing.",
     ])
-    public = {"headline": headline, "tables": tables, "ask": ask}
     return book, driver, public, facts, new_data, premise, decision, points, {}
 
 
@@ -516,9 +520,9 @@ TITLES = {
 }
 
 OPENING_HINT = {
-    "ultimate_movement": "Open by saying you have the Reserving Committee soon and the ultimates moved. Ask what is driving the movement and what the user recommends.",
-    "cl_bf_divergence": "Open by pointing at the gap between the two methods for the latest years and asking which one the user would book, and why.",
-    "ifrs17": "Open by saying the CFO will ask about the LIC movement and asking the user to explain it to you first.",
+    "ultimate_movement": "Open by quoting the movement already on their screen and asking for a two-sentence recommendation. Do not ask them to calculate it.",
+    "cl_bf_divergence": "Open by quoting the two figures already on their screen and asking which one they would book, and how they would say that. Do not ask them to recalculate either method.",
+    "ifrs17": "Open by quoting the opening and closing amounts already on their screen and asking for the two sentences they would give the CFO. Do not ask them to rebuild the roll-forward.",
 }
 
 
