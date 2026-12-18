@@ -7,7 +7,7 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import express from 'express';
 import { GoogleGenAI, Modality } from '@google/genai';
 import { ROOT, config, paths } from './config.mjs';
-import { store } from './store.mjs';
+import { scenarioFile, store } from './store.mjs';
 import { buildSystemPrompt, tools } from './prompt.mjs';
 import { reviewMeeting } from './review.mjs';
 import { getIdentity } from '../cursor/identity.js';
@@ -23,12 +23,12 @@ const geminiMissing = process.env.CURSOR_APP_ID
     ? 'GEMINI_API_KEY が未設定です。Vercel の環境変数に入れて再デプロイしてください'
     : '.env.local の GEMINI_API_KEY が空です';
 
-async function allowPaid(req, res) {
-  if (!process.env.CURSOR_APP_ID) return true;
+async function caller(req, res) {
+  if (!process.env.CURSOR_APP_ID) return 'local';
   const identity = await getIdentity(req);
-  if (identity.verified) return true;
+  if (identity.verified && identity.sub) return identity.sub;
   fail(res, 401, 'サインインが必要です');
-  return false;
+  return null;
 }
 
 function runPython(args) {
@@ -78,32 +78,39 @@ function scenarioPack(req) {
   }
 }
 
-async function loadScenario(req, id) {
-  const saved = await store.loadScenario(id);
+async function loadScenario(req, owner, id) {
+  const saved = await store.loadScenario(owner, id);
   if (saved) return saved;
   const packed = scenarioPack(req);
   if (packed?.id === id) return packed.scenario;
   return null;
 }
 
-app.get('/api/history', async (_req, res) => {
-  res.json(await store.history());
+app.get('/api/history', async (req, res) => {
+  const owner = await caller(req, res);
+  if (!owner) return;
+  res.json(await store.history(owner));
 });
 
 app.post('/api/session/prepare', async (req, res) => {
+  const owner = await caller(req, res);
+  if (!owner) return;
   const type = req.body?.type || 'random';
   const id = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-');
   try {
+    let scenario;
     if (type === 'calibration') {
-      const fixed = JSON.parse(await fs.readFile(path.join(paths.scenarios, 'fixed', 'calibration.json'), 'utf8'));
-      await store.saveScenario(id, fixed);
+      scenario = JSON.parse(await fs.readFile(path.join(paths.scenarios, 'fixed', 'calibration.json'), 'utf8'));
     } else {
       const allowed = ['random', 'ultimate_movement', 'cl_bf_divergence', 'ifrs17'];
       if (!allowed.includes(type)) return fail(res, 400, 'unknown type');
-      await runPython(['scripts/generate_scenario.py', '--type', type, '--out', store.scenarioPath(id)]);
+      const out = scenarioFile(id);
+      await fs.mkdir(path.dirname(out), { recursive: true });
+      await runPython(['scripts/generate_scenario.py', '--type', type, '--out', out]);
+      scenario = JSON.parse(await fs.readFile(out, 'utf8'));
     }
-    const scenario = await store.loadScenario(id);
-    await store.saveSession(id, { id, type, scenarioId: scenario.id, preparedAt: new Date().toISOString() });
+    await store.saveScenario(owner, id, scenario);
+    await store.saveSession(owner, id, { id, type, scenarioId: scenario.id, preparedAt: new Date().toISOString() });
     rememberScenario(res, id, type, scenario);
     res.json({
       sessionId: id,
@@ -124,17 +131,18 @@ app.post('/api/session/prepare', async (req, res) => {
 });
 
 app.post('/api/session/:id/token', async (req, res) => {
-  if (!(await allowPaid(req, res))) return;
+  const owner = await caller(req, res);
+  if (!owner) return;
   if (!config.geminiKey) return fail(res, 400, geminiMissing);
   const voiceMode = req.body?.voiceMode === 'elevenlabs' ? 'elevenlabs' : 'gemini';
   if (voiceMode === 'elevenlabs' && !(config.elevenKey && config.elevenVoice)) {
     return fail(res, 400, 'ELEVENLABS_API_KEY と ELEVENLABS_VOICE_ID が未設定です');
   }
-  const scenario = await loadScenario(req, req.params.id);
+  const scenario = await loadScenario(req, owner, req.params.id);
   if (!scenario) return fail(res, 404, 'session not found');
 
   try {
-    const carryOver = await store.pickCarryOver(req.params.id);
+    const carryOver = await store.pickCarryOver(owner, req.params.id);
     const systemInstruction = await buildSystemPrompt(scenario, carryOver);
     // 両モードとも音声で返させる。ElevenLabs モードではブラウザがこの音声を捨て、文字起こしだけを読み上げる。
     const liveConfig = {
@@ -156,7 +164,7 @@ app.post('/api/session/:id/token', async (req, res) => {
         liveConnectConstraints: { model: config.liveModel, config: liveConfig },
       },
     });
-    await store.saveSession(req.params.id, {
+    await store.saveSession(owner, req.params.id, {
       voiceMode,
       liveModel: config.liveModel,
       carryOver: carryOver.map((w) => ({ id: w.id, pattern: w.pattern, target: w.target })),
@@ -170,7 +178,7 @@ app.post('/api/session/:id/token', async (req, res) => {
 });
 
 app.post('/api/speak', async (req, res) => {
-  if (!(await allowPaid(req, res))) return;
+  if (!(await caller(req, res))) return;
   const text = String(req.body?.text || '').trim().slice(0, 600);
   if (!text) return fail(res, 400, 'empty text');
   if (!(config.elevenKey && config.elevenVoice)) return fail(res, 400, 'ElevenLabs is not configured');
@@ -202,10 +210,11 @@ app.post('/api/speak', async (req, res) => {
 });
 
 app.post('/api/session/:id/review', async (req, res) => {
-  if (!(await allowPaid(req, res))) return;
+  const owner = await caller(req, res);
+  if (!owner) return;
   if (!config.geminiKey) return fail(res, 400, geminiMissing);
   const id = req.params.id;
-  const scenario = await loadScenario(req, id);
+  const scenario = await loadScenario(req, owner, id);
   if (!scenario) return fail(res, 404, 'session not found');
   const { transcript = [], excluded = [], metrics = {}, decision = null } = req.body || {};
   if (!transcript.some((t, i) => t.role === 'user' && !excluded.includes(i))) {
@@ -214,12 +223,12 @@ app.post('/api/session/:id/review', async (req, res) => {
   try {
     const review = await reviewMeeting({ scenario, transcript, excluded, metrics, decision });
     const packed = scenarioPack(req);
-    const session = await store.saveSession(id, { endedAt: new Date().toISOString(), transcript, excluded, metrics, decision });
+    const session = await store.saveSession(owner, id, { endedAt: new Date().toISOString(), transcript, excluded, metrics, decision });
     const sessionType = session.type || (packed?.id === id ? packed.type : '');
-    await store.saveReview(id, review);
-    await store.addWeaknesses(review.weaknesses, id);
+    await store.saveReview(owner, id, review);
+    await store.addWeaknesses(owner, review.weaknesses, id);
     const userWords = metrics.userWords || 0;
-    await store.appendMetrics({
+    await store.appendMetrics(owner, {
       sessionId: id,
       date: new Date().toISOString(),
       type: scenario.type,
@@ -233,7 +242,7 @@ app.post('/api/session/:id/review', async (req, res) => {
       decisionReached: review.decision_reached,
       numberAndDriverFirst: review.first_two_sentences_have_number_and_driver,
     });
-    res.json({ review, history: await store.history() });
+    res.json({ review, history: await store.history(owner) });
   } catch (e) {
     console.error(e);
     fail(res, 502, `採点に失敗しました: ${e.message}`);

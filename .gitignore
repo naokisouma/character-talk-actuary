@@ -10,3 +10,4 @@ server/image-list.json
 audio/
 data/
 .vercel
+.pglite/

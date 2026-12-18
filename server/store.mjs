@@ -1,71 +1,71 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
-import { paths } from './config.mjs';
+import { tmpdir } from 'node:os';
+import { sql } from './db.mjs';
 
-async function readJson(file, fallback) {
-  try {
-    return JSON.parse(await fs.readFile(file, 'utf8'));
-  } catch {
-    return fallback;
-  }
+const json = (value) => JSON.parse(JSON.stringify(value ?? null));
+
+export function scenarioFile(id) {
+  return path.join(tmpdir(), 'actuarial-gym', id, 'scenario.json');
 }
-
-async function writeJson(file, value) {
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, JSON.stringify(value, null, 2), 'utf8');
-}
-
-const sessionDir = (id) => path.join(paths.sessions, id);
 
 export const store = {
-  async saveSession(id, patch) {
-    const file = path.join(sessionDir(id), 'session.json');
-    const current = await readJson(file, {});
+  async saveSession(owner, id, patch) {
+    const current = (await this.loadSession(owner, id)) || {};
     const next = { ...current, ...patch };
-    await writeJson(file, next);
+    await sql(
+      `insert into sessions (owner, id, data) values ($1, $2, $3::jsonb)
+       on conflict (owner, id) do update set data = excluded.data`,
+      [owner, id, JSON.stringify(next)],
+    );
     return next;
   },
 
-  loadSession(id) {
-    return readJson(path.join(sessionDir(id), 'session.json'), null);
+  async loadSession(owner, id) {
+    const rows = await sql('select data from sessions where owner = $1 and id = $2', [owner, id]);
+    return rows[0]?.data ?? null;
   },
 
-  loadScenario(id) {
-    return readJson(path.join(sessionDir(id), 'scenario.json'), null);
+  async loadScenario(owner, id) {
+    const rows = await sql('select scenario from scenarios where owner = $1 and session_id = $2', [owner, id]);
+    return rows[0]?.scenario ?? null;
   },
 
-  scenarioPath(id) {
-    return path.join(sessionDir(id), 'scenario.json');
+  async saveScenario(owner, id, scenario) {
+    await sql(
+      `insert into scenarios (owner, session_id, scenario) values ($1, $2, $3::jsonb)
+       on conflict (owner, session_id) do update set scenario = excluded.scenario`,
+      [owner, id, JSON.stringify(scenario)],
+    );
   },
 
-  async saveScenario(id, scenario) {
-    await writeJson(path.join(sessionDir(id), 'scenario.json'), scenario);
+  async saveReview(owner, id, review) {
+    await sql(
+      `insert into reviews (owner, session_id, review) values ($1, $2, $3::jsonb)
+       on conflict (owner, session_id) do update set review = excluded.review`,
+      [owner, id, JSON.stringify(review)],
+    );
   },
 
-  async saveReview(id, review) {
-    await writeJson(path.join(sessionDir(id), 'review.json'), review);
+  async appendMetrics(owner, row) {
+    await sql('insert into metrics (owner, row) values ($1, $2::jsonb)', [owner, JSON.stringify(row)]);
   },
 
-  async appendMetrics(row) {
-    await fs.mkdir(paths.data, { recursive: true });
-    await fs.appendFile(paths.metrics, JSON.stringify(row) + '\n', 'utf8');
+  async history(owner, limit = 30) {
+    const rows = await sql('select row from metrics where owner = $1 order by id desc limit $2', [owner, limit]);
+    return rows.map((r) => r.row).reverse();
   },
 
-  async history(limit = 30) {
-    try {
-      const text = await fs.readFile(paths.metrics, 'utf8');
-      return text.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)).slice(-limit);
-    } catch {
-      return [];
-    }
+  async weaknesses(owner) {
+    const rows = await sql(
+      `select id, pattern, said, target, seen, created_at, last_seen_at, used_in, session_id
+       from weaknesses where owner = $1`,
+      [owner],
+    );
+    return rows.map(weakness);
   },
 
-  async weaknesses() {
-    return readJson(paths.weaknesses, []);
-  },
-
-  async addWeaknesses(items, sessionId) {
-    const all = await readJson(paths.weaknesses, []);
+  async addWeaknesses(owner, items, sessionId) {
+    const all = await this.weaknesses(owner);
     const now = new Date().toISOString();
     for (const w of items || []) {
       if (!w?.pattern || !w?.target) continue;
@@ -75,8 +75,13 @@ export const store = {
         same.target = w.target;
         same.seen = (same.seen || 1) + 1;
         same.lastSeenAt = now;
+        await sql(
+          `update weaknesses set said = $3, target = $4, seen = $5, last_seen_at = $6
+           where owner = $1 and id = $2`,
+          [owner, same.id, same.said, same.target, same.seen, now],
+        );
       } else {
-        all.push({
+        const created = {
           id: `w${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
           pattern: w.pattern,
           said: w.said || '',
@@ -86,21 +91,26 @@ export const store = {
           lastSeenAt: now,
           usedIn: [],
           sessionId,
-        });
+        };
+        all.push(created);
+        await sql(
+          `insert into weaknesses
+             (owner, id, pattern, said, target, seen, created_at, last_seen_at, used_in, session_id)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)`,
+          [owner, created.id, created.pattern, created.said, created.target, 1, now, now, '[]', sessionId],
+        );
       }
     }
-    await writeJson(paths.weaknesses, all);
   },
 
-  // 一度も持ち越していないものを先に、次に最後に使ってから時間が経ったものを選ぶ。
-  async pickCarryOver(sessionId, count = 2) {
-    const all = await readJson(paths.weaknesses, []);
+  async pickCarryOver(owner, sessionId, count = 2) {
+    const all = await this.weaknesses(owner);
     if (!all.length) return [];
     const lastUsed = (w) => (w.usedIn?.length ? w.usedIn[w.usedIn.length - 1].at : '');
     const sorted = [...all].sort((a, b) => {
       const ua = a.usedIn?.length || 0;
       const ub = b.usedIn?.length || 0;
-      if ((ua === 0) !== (ub === 0)) return ua === 0 ? -1 : 1;
+      if (ua === 0 !== (ub === 0)) return ua === 0 ? -1 : 1;
       if (lastUsed(a) !== lastUsed(b)) return lastUsed(a) < lastUsed(b) ? -1 : 1;
       return (b.seen || 1) - (a.seen || 1);
     });
@@ -108,8 +118,26 @@ export const store = {
     const now = new Date().toISOString();
     for (const w of picked) {
       w.usedIn = [...(w.usedIn || []), { sessionId, at: now }];
+      await sql('update weaknesses set used_in = $3::jsonb where owner = $1 and id = $2', [
+        owner,
+        w.id,
+        JSON.stringify(w.usedIn),
+      ]);
     }
-    await writeJson(paths.weaknesses, all);
     return picked;
   },
 };
+
+function weakness(row) {
+  return {
+    id: row.id,
+    pattern: row.pattern,
+    said: row.said,
+    target: row.target,
+    seen: row.seen,
+    createdAt: row.created_at,
+    lastSeenAt: row.last_seen_at,
+    usedIn: json(row.used_in) || [],
+    sessionId: row.session_id,
+  };
+}
