@@ -7,202 +7,35 @@
   "line": "Commercial Property",
   "valuation": "31 Dec 2025",
   "seed": 20261215,
-  "created": "2026-12-15T17:24:35",
+  "created": "2026-12-18T01:25:02",
   "public": {
-    "headline": "Commercial Property: chain ladder and BF diverge for the two latest accident years (a-priori loss ratio 58%).",
+    "headline": "Commercial Property: chain ladder and BF disagree on the two latest years. The a-priori loss ratio is 58%.",
     "tables": [
       {
-        "title": "Chain ladder vs Bornhuetter-Ferguson at 31 Dec 2025 (USD m)",
+        "title": "Latest years only, at 31 Dec 2025 (USD m)",
         "columns": [
           "AY",
-          "Earned premium",
-          "% developed",
-          "Incurred to date",
-          "CL ultimate",
-          "BF ultimate",
-          "CL - BF"
+          "Chain ladder",
+          "Bornhuetter-Ferguson",
+          "Difference"
         ],
         "rows": [
           [
-            2018,
-            93.3,
-            "100%",
-            47.9,
-            47.9,
-            47.9,
-            0.0
-          ],
-          [
-            2019,
-            99.8,
-            "100%",
-            52.3,
-            52.3,
-            52.3,
-            0.0
-          ],
-          [
-            2020,
-            105.0,
-            "100%",
-            73.2,
-            73.5,
-            73.4,
-            0.0
-          ],
-          [
-            2021,
-            109.9,
-            "99%",
-            66.3,
-            67.1,
-            67.0,
-            0.0
-          ],
-          [
-            2022,
-            115.5,
-            "97%",
-            62.8,
-            64.8,
-            64.8,
-            -0.1
-          ],
-          [
-            2023,
-            123.6,
-            "93%",
-            69.6,
-            74.5,
-            74.4,
-            0.2
-          ],
-          [
             2024,
-            131.3,
-            "84%",
-            83.8,
             100.1,
             96.2,
             3.9
           ],
           [
             2025,
-            135.2,
-            "54%",
-            53.1,
             97.4,
             88.8,
             8.7
           ]
         ]
-      },
-      {
-        "title": "Incurred claims triangle (USD m, cumulative)",
-        "columns": [
-          "AY",
-          "12m",
-          "24m",
-          "36m",
-          "48m",
-          "60m",
-          "72m",
-          "84m",
-          "96m"
-        ],
-        "rows": [
-          [
-            2018,
-            25.1,
-            39.6,
-            44.7,
-            46.4,
-            47.3,
-            47.7,
-            47.9,
-            47.9
-          ],
-          [
-            2019,
-            27.8,
-            43.4,
-            48.4,
-            50.6,
-            51.8,
-            52.2,
-            52.3,
-            ""
-          ],
-          [
-            2020,
-            41.6,
-            61.7,
-            69.0,
-            71.4,
-            72.7,
-            73.2,
-            "",
-            ""
-          ],
-          [
-            2021,
-            38.8,
-            56.4,
-            62.6,
-            65.1,
-            66.3,
-            "",
-            "",
-            ""
-          ],
-          [
-            2022,
-            34.9,
-            54.6,
-            60.7,
-            62.8,
-            "",
-            "",
-            "",
-            ""
-          ],
-          [
-            2023,
-            41.3,
-            62.7,
-            69.6,
-            "",
-            "",
-            "",
-            "",
-            ""
-          ],
-          [
-            2024,
-            51.9,
-            83.8,
-            "",
-            "",
-            "",
-            "",
-            "",
-            ""
-          ],
-          [
-            2025,
-            53.1,
-            "",
-            "",
-            "",
-            "",
-            "",
-            "",
-            ""
-          ]
-        ]
       }
     ],
-    "ask": "Select the method and the booked ultimate for AY2024 and AY2025."
+    "ask": "Which ultimate do you book for AY2024 and AY2025, and why?"
   },
   "hidden": {
     "opening_hint": "Open by pointing at the gap between the two methods for the latest years and asking which one the user would book, and why.",

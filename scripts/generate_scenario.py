@@ -180,28 +180,24 @@ def ultimate_movement(rng, line):
         move = cur_ult[i] - prior if prior is not None else None
         if move is not None:
             total_move += move
-        table_rows.append([
-            b["ay"], r1(b["premium"]),
-            r1(prior) if prior is not None else "new",
-            r1(cur_ult[i]),
-            r1(move) if move is not None else "",
-            f"{cur_ult[i] / b['premium'] * 100:.1f}%",
-        ])
+        if move is not None:
+            table_rows.append([b["ay"], r1(prior), r1(cur_ult[i]), r1(move)])
     driver_effect = sum(cur_ult[:-1]) - sum(clean_ult[:-1])
     underlying = total_move - driver_effect
     total_move = r1(total_move)
 
+    shown = sorted(table_rows, key=lambda row: abs(row[3]), reverse=True)[:2]
+    shown.sort(key=lambda row: row[0])
     public = {
-        "headline": f"{line['name']}: incurred chain ladder ultimates for AY{FIRST_AY}-{LAST_AY - 1} are {'up' if total_move >= 0 else 'down'} USD {abs(total_move)}m against the year-end 2024 review.",
+        "headline": f"{line['name']}: ultimates are {'up' if total_move >= 0 else 'down'} USD {abs(total_move)}m since the year-end 2024 review.",
         "tables": [
             {
-                "title": f"Ultimate movement by accident year (USD m), {PRIOR_VALUATION} vs {VALUATION}",
-                "columns": ["AY", "Earned premium", "Prior ultimate", "Current CL ultimate", "Movement", "Current LR"],
-                "rows": table_rows,
+                "title": f"Largest ultimate movements (USD m), {PRIOR_VALUATION} to {VALUATION}",
+                "columns": ["AY", "Prior ultimate", "Current ultimate", "Movement"],
+                "rows": shown,
             },
-            triangle_table([{**b, "inc": current[i]} for i, b in enumerate(book)]),
         ],
-        "ask": "Recommend the reserve position for the Q4 Reserving Committee: strengthen, release or hold, and by how much.",
+        "ask": "Strengthen, release or hold, and by how much?",
     }
 
     if driver == "large_loss":
@@ -302,22 +298,19 @@ def cl_bf_divergence(rng, line):
         diff = cl_ult[i] - bf
         if b["ay"] >= LAST_AY - 1:
             gap_recent.append((b["ay"], r1(cl_ult[i]), r1(bf), r1(diff)))
-        table_rows.append([
-            b["ay"], r1(b["premium"]), f"{pct * 100:.0f}%", r1(rows[i][-1]),
-            r1(cl_ult[i]), r1(bf), r1(diff),
-        ])
+        if b["ay"] >= LAST_AY - 1:
+            table_rows.append([b["ay"], r1(cl_ult[i]), r1(bf), r1(diff)])
 
     public = {
-        "headline": f"{line['name']}: chain ladder and BF diverge for the two latest accident years (a-priori loss ratio {elr * 100:.0f}%).",
+        "headline": f"{line['name']}: chain ladder and BF disagree on the two latest years. The a-priori loss ratio is {elr * 100:.0f}%.",
         "tables": [
             {
-                "title": f"Chain ladder vs Bornhuetter-Ferguson at {VALUATION} (USD m)",
-                "columns": ["AY", "Earned premium", "% developed", "Incurred to date", "CL ultimate", "BF ultimate", "CL - BF"],
+                "title": f"Latest years only, at {VALUATION} (USD m)",
+                "columns": ["AY", "Chain ladder", "Bornhuetter-Ferguson", "Difference"],
                 "rows": table_rows,
             },
-            triangle_table([{**b, "inc": rows[i]} for i, b in enumerate(book)]),
         ],
-        "ask": f"Select the method and the booked ultimate for AY{LAST_AY - 1} and AY{LAST_AY}.",
+        "ask": f"Which ultimate do you book for AY{LAST_AY - 1} and AY{LAST_AY}, and why?",
     }
 
     g = {ay: (cl, bf, d) for ay, cl, bf, d in gap_recent}
@@ -424,23 +417,17 @@ def ifrs17(rng, line):
 
     tables = [
         {
-            "title": f"{line['name']}: LIC roll-forward under PAA, 30 Sep 2025 to {VALUATION} (USD m)",
-            "columns": ["Item", "USD m"],
-            "rows": [[k, v] for k, v in parts],
-        },
-        {
-            "title": "Risk adjustment (confidence level: 75th percentile, unchanged)",
-            "columns": ["Item", "USD m", "Note"],
-            "rows": ra_rows,
-        },
-        {
-            "title": "Discount rates (single equivalent rate)",
-            "columns": ["", "30 Sep 2025", VALUATION],
-            "rows": [["Discount rate", f"{r_open * 100:.2f}%", f"{r_close * 100:.2f}%"]],
+            "title": f"LIC including risk adjustment, Q4 2025 (USD m)",
+            "columns": ["", "USD m"],
+            "rows": [
+                ["Opening", total_open],
+                ["Closing", total_close],
+                ["Change", r1(total_close - total_open)],
+            ],
         },
     ]
-    headline = f"{line['name']}: total LIC including RA moves from USD {total_open}m to USD {total_close}m over Q4 2025."
-    ask = "Explain the LIC movement to the CFO in two sentences, and say which parts are insurance effects and which are finance effects."
+    headline = f"{line['name']}: LIC including the risk adjustment moves from USD {total_open}m to USD {total_close}m."
+    ask = "In two sentences, what moved, and is it an insurance effect or a finance effect?"
 
     if driver == "rate_rise":
         facts = [
@@ -575,10 +562,8 @@ def check():
             for t in s["public"]["tables"]:
                 for row in t["rows"]:
                     assert len(row) == len(t["columns"]), (kind, seed, t["title"])
-            if kind == "ifrs17":
-                rows = s["public"]["tables"][0]["rows"]
-                body = sum(v for _, v in rows[:-1])
-                assert abs(body - rows[-1][1]) < 0.051, (seed, body, rows[-1][1])
+            rows = s["public"]["tables"][0]["rows"]
+            assert 1 <= len(rows) <= 4, (kind, seed, len(rows))
     print("ok")
 
 
