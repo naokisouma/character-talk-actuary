@@ -3,8 +3,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { gzipSync, gunzipSync } from 'node:zlib';
+import { randomBytes } from 'node:crypto';
 import express from 'express';
 import { GoogleGenAI, Modality } from '@google/genai';
 import { ROOT, config, paths } from './config.mjs';
@@ -41,12 +40,13 @@ const geminiMissing = process.env.CURSOR_APP_ID
     ? 'GEMINI_API_KEY が未設定です。Vercel の環境変数に入れて再デプロイしてください'
     : '.env.local の GEMINI_API_KEY が空です';
 
-const hosted = () =>
-  process.env.NODE_ENV === 'production' || Boolean(process.env.CURSOR_APP_ID) || Boolean(process.env.VERCEL);
+const localDev = () =>
+  !process.env.CURSOR_APP_ID && !process.env.VERCEL && process.env.NODE_ENV !== 'production';
 
 async function caller(req, res) {
   const identity = await getIdentity(req);
-  if (!identity.verified || !identity.sub || (hosted() && identity.simulated)) {
+  const allowed = Boolean(identity.verified && identity.sub && (localDev() || !identity.simulated));
+  if (!allowed) {
     fail(res, 401, 'サインインが必要です');
     return null;
   }
@@ -67,6 +67,13 @@ function overLimit(owner, action, max, windowMs) {
   return false;
 }
 
+const globalCap = {
+  prepare: { max: 24, charMax: 0 },
+  token: { max: 16, charMax: 0 },
+  speak: { max: 80, charMax: 16000 },
+  review: { max: 16, charMax: 0 },
+};
+
 async function paidCaller(req, res, action, max, chars = 0, charMax = 0) {
   const owner = await caller(req, res);
   if (!owner) return null;
@@ -75,8 +82,10 @@ async function paidCaller(req, res, action, max, chars = 0, charMax = 0) {
     return null;
   }
   try {
-    const allowed = await store.charge(owner, action, max, chars, charMax);
-    if (!allowed) {
+    const cap = globalCap[action];
+    const withinGlobal = await store.charge('*', action, cap.max, chars, cap.charMax);
+    const withinOwner = withinGlobal && (await store.charge(owner, action, max, chars, charMax));
+    if (!withinOwner) {
       fail(res, 429, 'しばらく待ってからもう一度試してください');
       return null;
     }
@@ -131,52 +140,11 @@ app.get('/api/images', async (req, res) => {
   res.json(listed.filter(imageName));
 });
 
-// サーバーレスでは資料を書いたインスタンスと次のリクエストが別になる。
-// 答えはブラウザから読めないよう、データベースの鍵で暗号化した Cookie にも載せる。
-const secureCookie =
-  process.env.VERCEL || process.env.CURSOR_APP_ID || process.env.NODE_ENV === 'production' ? '; Secure' : '';
 const sessionIdOk = (id) => /^[a-f0-9]{32}$/.test(id);
 
-function seal(secret, payload) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', secret, iv);
-  const body = Buffer.concat([cipher.update(gzipSync(JSON.stringify(payload))), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64url');
-}
-
-function openSeal(secret, token) {
-  const buf = Buffer.from(token, 'base64url');
-  if (buf.length < 29) return null;
-  const decipher = createDecipheriv('aes-256-gcm', secret, buf.subarray(0, 12));
-  decipher.setAuthTag(buf.subarray(12, 28));
-  return JSON.parse(gunzipSync(Buffer.concat([decipher.update(buf.subarray(28)), decipher.final()])).toString('utf8'));
-}
-
-async function rememberScenario(res, owner, id, type, scenario) {
-  const token = seal(await store.cookieSecret(), { owner, id, type, scenario });
-  res.append('Set-Cookie', `gym_scenario=${token}; HttpOnly; Path=/; Max-Age=7200; SameSite=Lax${secureCookie}`);
-}
-
-async function scenarioPack(req, owner) {
-  const header = req.headers.cookie || '';
-  const match = header.match(/(?:^|;\s*)gym_scenario=([^;]+)/);
-  if (!match) return null;
-  try {
-    const packed = openSeal(await store.cookieSecret(), decodeURIComponent(match[1]));
-    if (!packed || packed.owner !== owner || !sessionIdOk(packed.id)) return null;
-    return packed;
-  } catch {
-    return null;
-  }
-}
-
-async function loadScenario(req, owner, id) {
+async function loadScenario(owner, id) {
   if (!sessionIdOk(id)) return null;
-  const saved = await store.loadScenario(owner, id);
-  if (saved) return saved;
-  const packed = await scenarioPack(req, owner);
-  if (packed?.id === id) return packed.scenario;
-  return null;
+  return store.loadScenario(owner, id);
 }
 
 const spoken = new Map();
@@ -220,7 +188,6 @@ app.post('/api/session/prepare', async (req, res) => {
     }
     await store.saveScenario(owner, id, scenario);
     await store.saveSession(owner, id, { id, type, scenarioId: scenario.id, preparedAt: new Date().toISOString() });
-    await rememberScenario(res, owner, id, type, scenario);
     res.json({
       sessionId: id,
       calibration: type === 'calibration',
@@ -242,7 +209,7 @@ app.post('/api/session/prepare', async (req, res) => {
 app.post('/api/session/:id/token', async (req, res) => {
   const owner = await paidCaller(req, res, 'token', 8);
   if (!owner) return;
-  const scenario = await loadScenario(req, owner, req.params.id);
+  const scenario = await loadScenario(owner, req.params.id);
   if (!scenario) return fail(res, 404, 'session not found');
   if (!config.geminiKey) return fail(res, 400, geminiMissing);
   const voiceMode = req.body?.voiceMode === 'elevenlabs' ? 'elevenlabs' : 'gemini';
@@ -324,7 +291,7 @@ app.post('/api/session/:id/review', async (req, res) => {
   const owner = await paidCaller(req, res, 'review', 8);
   if (!owner) return;
   const id = req.params.id;
-  const scenario = await loadScenario(req, owner, id);
+  const scenario = await loadScenario(owner, id);
   if (!scenario) return fail(res, 404, 'session not found');
   if (!config.geminiKey) return fail(res, 400, geminiMissing);
   const transcript = (Array.isArray(req.body?.transcript) ? req.body.transcript : [])
@@ -343,9 +310,8 @@ app.post('/api/session/:id/review', async (req, res) => {
   }
   try {
     const review = await reviewMeeting({ scenario, transcript, excluded, metrics, decision });
-    const packed = await scenarioPack(req, owner);
     const session = await store.saveSession(owner, id, { endedAt: new Date().toISOString(), transcript, excluded, metrics, decision });
-    const sessionType = session.type || (packed?.id === id ? packed.type : '');
+    const sessionType = session.type || '';
     await store.saveReview(owner, id, review);
     await store.addWeaknesses(owner, review.weaknesses, id);
     const userWords = metrics.userWords || 0;
