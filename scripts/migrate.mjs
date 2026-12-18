@@ -17,7 +17,8 @@ try {
     'create table if not exists schema_migrations (name text primary key, applied_at timestamptz not null default now())',
   );
   const done = new Set((await client.query('select name from schema_migrations')).rows.map((r) => r.name));
-  for (const file of files.filter((f) => !done.has(file))) {
+  const pending = files.filter((name) => !done.has(name));
+  for (const file of pending) {
     await client.query('begin');
     try {
       await client.query(await readFile(`migrations/${file}`, 'utf8'));
