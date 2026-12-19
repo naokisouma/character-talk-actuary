@@ -2,7 +2,8 @@ const MOUTHS = ['', '-half', '-open'];
 
 // 口の開閉コマは顔全体が別生成なので、画像ごと差し替えると髪・服・背景がちらつく。
 // 閉じた口の絵を土台にして、口のあたりだけを楕円で重ねる。
-const MOUTH = { cy: 0.545, rx: 0.155, ry: 0.09, solid: 0.8 };
+// 唇は画面のおよそ 0.46 の高さにある。楕円が低いと閉じた唇が残り、開いた口と重なる。
+const MOUTH = { cy: 0.46, rx: 0.15, ry: 0.085, solid: 0.8 };
 
 async function loadImage(url) {
   const img = new Image();
