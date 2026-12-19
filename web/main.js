@@ -1,8 +1,7 @@
-import { GoogleGenAI, Modality } from '@google/genai';
 import { createEngine, startMic, toBase64, createSink } from './audio.js';
 import { createAvatar } from './avatar.js';
 
-const MEETING_SEC = 6 * 60;
+const MEETING_SEC = 5 * 60;
 const BRIEF_SEC = 60;
 const LONG_TALK_MS = 40000;
 const FILLERS = /\b(um+|uh+|uhm|erm|er|ah+|hmm+)\b/gi;
@@ -28,8 +27,7 @@ const state = {
   metrics: null,
 };
 
-const avatar = await createAvatar($('#avatar'), () => state.engine || { level: () => 0 });
-if (avatar.hasImages) document.querySelector('.avatar').classList.add('has-img');
+const avatar = createAvatar($('#avatar'), () => state.engine || { level: () => 0 });
 
 // ---------- 画面の部品 ----------
 
@@ -313,6 +311,7 @@ async function startMeeting() {
       onError: (e) => toast(`読み上げに失敗しました: ${e.message}`),
     });
 
+    const { GoogleGenAI, Modality } = await import('@google/genai');
     const ai = new GoogleGenAI({ apiKey: r.token, httpOptions: { apiVersion: r.apiVersion } });
     state.live = await ai.live.connect({
       model: r.model,

@@ -39,7 +39,7 @@ export async function buildSystemPrompt(scenario, carryOver) {
     '## New data to present around minute two (call show_exhibit with exactly this)',
     `Title: ${h.new_data.title}`,
     ...h.new_data.lines.map((l) => `- ${l}`),
-    '## Premise change around minute three or four',
+    '## Premise change around minute three',
     h.premise_change,
     '## The decision you need today',
     h.decision,
