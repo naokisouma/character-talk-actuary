@@ -19,12 +19,18 @@ export function createEngine() {
   };
 }
 
-export async function startMic(engine, onChunk) {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-  });
-  await engine.ctx.audioWorklet.addModule('/pcm-capture.js');
-  const source = engine.ctx.createMediaStreamSource(stream);
+export const MIC_AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+
+export async function startMic(engine, onChunk, stream) {
+  const media = stream || await navigator.mediaDevices.getUserMedia({ audio: MIC_AUDIO });
+  const stopMedia = () => media.getTracks().forEach((t) => t.stop());
+  try {
+    await engine.ctx.audioWorklet.addModule('/pcm-capture.js');
+  } catch (error) {
+    stopMedia();
+    throw error;
+  }
+  const source = engine.ctx.createMediaStreamSource(media);
   const node = new AudioWorkletNode(engine.ctx, 'pcm-capture');
   const mute = engine.ctx.createGain();
   mute.gain.value = 0;
@@ -36,7 +42,7 @@ export async function startMic(engine, onChunk) {
     node.port.onmessage = null;
     source.disconnect();
     node.disconnect();
-    stream.getTracks().forEach((t) => t.stop());
+    stopMedia();
   };
 }
 
