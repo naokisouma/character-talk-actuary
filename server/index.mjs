@@ -40,12 +40,11 @@ const geminiMissing = process.env.CURSOR_APP_ID
     ? 'GEMINI_API_KEY が未設定です。Vercel の環境変数に入れて再デプロイしてください'
     : '.env.local の GEMINI_API_KEY が空です';
 
-const localDev = () =>
-  !process.env.CURSOR_APP_ID && !process.env.VERCEL && process.env.NODE_ENV !== 'production';
-
 async function caller(req, res) {
+  // Vercel と手元には Cursor の本人確認ヘッダが来ない。公開アプリだけサインインを求める。
+  if (!process.env.CURSOR_APP_ID?.trim()) return 'local';
   const identity = await getIdentity(req);
-  const allowed = Boolean(identity.verified && identity.sub && (localDev() || !identity.simulated));
+  const allowed = Boolean(identity.verified && identity.sub && !identity.simulated);
   if (!allowed) {
     fail(res, 401, 'サインインが必要です');
     return null;

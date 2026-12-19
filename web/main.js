@@ -512,9 +512,16 @@ function renderReview(r, m, history) {
 
 async function loadStatus() {
   try {
-    state.status = await fetch('/api/status').then((r) => r.json());
-  } catch {
+    const response = await fetch('/api/status');
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `${response.status}`);
+    state.status = data;
+  } catch (error) {
     state.status = { gemini: false, elevenlabs: false };
+    toast(error.message || '状態を確認できませんでした', 10000);
+    renderVoice();
+    setPhase(state.phase, $('#phase').textContent);
+    return;
   }
   if (state.voiceMode === 'elevenlabs' && !state.status.elevenlabs) state.voiceMode = 'gemini';
   const pill = (ok, label) => `<span class="pill ${ok ? 'ok' : 'no'}">${label}</span>`;
