@@ -8,6 +8,7 @@ server/image-list.json
 
 # 録音・学習履歴・毎回生成する会議資料は手元だけに置く
 audio/
+lecture/assets/*.mp4
 data/
 .vercel
 .pglite/
