@@ -6,6 +6,9 @@ const MOUTHS = ['', '-half', '-open'];
 const MOUTH_ROI = { x0: 0.32, y0: 0.38, x1: 0.68, y1: 0.62 };
 const MOUTH_DIFF = 28;
 const MOUTH_DILATE = 3;
+const FRAMES = ['normal', 'listening', 'think', 'confused', 'skeptical', 'impatient', 'satisfied', 'surprised'].flatMap((pose) =>
+  MOUTHS.map((mouth) => `${pose}${mouth}`),
+);
 
 async function loadImage(url) {
   const img = new Image();
@@ -36,46 +39,19 @@ function dilateMask(src, w, h, x0, y0, x1, y1, radius) {
   return out;
 }
 
-export async function createAvatar(canvas, engine) {
-  const files = await fetch('/api/images').then((r) => r.json()).catch(() => []);
-  const byBase = new Map();
-  for (const f of files) {
-    const base = f.replace(/\.(png|jpe?g|webp|svg)$/i, '');
-    if (!byBase.has(base) || /\.png$/i.test(f)) byBase.set(base, `/images/${f}`);
-  }
-
+export function createAvatar(canvas, engine) {
   const images = new Map();
-  await Promise.all(
-    [...byBase.entries()].map(async ([base, url]) => {
-      try {
-        images.set(base, await loadImage(url));
-      } catch (e) {
-        console.warn('avatar image failed', url, e);
-      }
-    }),
-  );
-
-  const sample = images.get('normal') || images.values().next().value;
-  if (!sample) {
-    return { hasImages: false, setPose() {}, get pose() { return 'normal'; } };
-  }
-
-  canvas.width = sample.naturalWidth;
-  canvas.height = sample.naturalHeight;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  const layer = document.createElement('canvas');
-  layer.width = canvas.width;
-  layer.height = canvas.height;
-  const lctx = layer.getContext('2d', { willReadFrequently: true });
-  const mask = document.createElement('canvas');
-  mask.width = canvas.width;
-  mask.height = canvas.height;
-  const mctx = mask.getContext('2d', { willReadFrequently: true });
-
   let pose = 'normal';
   let mouth = 0;
   let smooth = 0;
   let holdUntil = 0;
+  let hasImages = false;
+  let ctx = null;
+  let layer = null;
+  let lctx = null;
+  let mask = null;
+  let mctx = null;
+  let ticking = false;
 
   const frame = (p, m) => images.get(`${p}${MOUTHS[m]}`) || images.get(p) || images.get(`normal${MOUTHS[m]}`) || images.get('normal');
 
@@ -122,6 +98,7 @@ export async function createAvatar(canvas, engine) {
   };
 
   const paint = () => {
+    if (!ctx) return;
     const base = frame(pose, 0);
     if (!base) return;
     ctx.drawImage(base, 0, 0);
@@ -147,18 +124,60 @@ export async function createAvatar(canvas, engine) {
     requestAnimationFrame(tick);
   };
 
-  paint();
-  requestAnimationFrame(tick);
+  const setup = (sample) => {
+    canvas.width = sample.naturalWidth;
+    canvas.height = sample.naturalHeight;
+    ctx = canvas.getContext('2d', { willReadFrequently: true });
+    layer = document.createElement('canvas');
+    layer.width = canvas.width;
+    layer.height = canvas.height;
+    lctx = layer.getContext('2d', { willReadFrequently: true });
+    mask = document.createElement('canvas');
+    mask.width = canvas.width;
+    mask.height = canvas.height;
+    mctx = mask.getContext('2d', { willReadFrequently: true });
+  };
 
-  return {
-    hasImages: true,
+  const loadOne = async (base) => {
+    try {
+      images.set(base, await loadImage(`/images/${base}.webp`));
+    } catch (e) {
+      console.warn('avatar image failed', base, e);
+    }
+  };
+
+  const api = {
+    get hasImages() {
+      return hasImages;
+    },
     setPose(p) {
       const name = p || 'normal';
-      pose = images.has(name) ? name : 'normal';
+      pose = !hasImages || images.has(name) ? name : 'normal';
       paint();
     },
     get pose() {
       return pose;
     },
+    ready: null,
   };
+
+  api.ready = (async () => {
+    await loadOne('normal');
+    if (!images.get('normal')) await Promise.all(FRAMES.filter((base) => base !== 'normal').map(loadOne));
+    const sample = images.get('normal') || images.values().next().value;
+    if (!sample) return api;
+    setup(sample);
+    hasImages = true;
+    canvas.closest('.avatar')?.classList.add('has-img');
+    paint();
+    if (!ticking) {
+      ticking = true;
+      requestAnimationFrame(tick);
+    }
+    await Promise.all(FRAMES.filter((base) => !images.has(base)).map(loadOne));
+    paint();
+    return api;
+  })();
+
+  return api;
 }
