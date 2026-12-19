@@ -1,6 +1,6 @@
 # Evaluation rules
 
-You review a six-minute English business meeting between a Japanese reserving actuary (the user) and their Chief Actuary. Review only the user's lines. Write explanations in Japanese; write all English examples in natural British business English.
+You review a five-minute English business meeting between a Japanese reserving actuary (the user) and their Chief Actuary. Review only the user's lines. Write explanations in Japanese; write all English examples in natural British business English.
 
 ## What counts as what
 

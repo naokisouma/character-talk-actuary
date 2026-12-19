@@ -1,8 +1,7 @@
-import { GoogleGenAI, Modality } from '@google/genai';
-import { createEngine, startMic, toBase64, createSink } from './audio.js';
+import { createEngine, startMic, toBase64, createSink, MIC_AUDIO } from './audio.js';
 import { createAvatar } from './avatar.js';
 
-const MEETING_SEC = 6 * 60;
+const MEETING_SEC = 5 * 60;
 const BRIEF_SEC = 60;
 const LONG_TALK_MS = 40000;
 const FILLERS = /\b(um+|uh+|uhm|erm|er|ah+|hmm+)\b/gi;
@@ -28,8 +27,7 @@ const state = {
   metrics: null,
 };
 
-const avatar = await createAvatar($('#avatar'), () => state.engine || { level: () => 0 });
-if (avatar.hasImages) document.querySelector('.avatar').classList.add('has-img');
+const avatar = createAvatar($('#avatar'), () => state.engine || { level: () => 0 });
 
 // ---------- 画面の部品 ----------
 
@@ -294,12 +292,29 @@ async function prepare() {
   }
 }
 
+function meetingError(error) {
+  const name = error?.name || '';
+  const message = error?.message || String(error || '');
+  if (name === 'NotAllowedError' || name === 'SecurityError' || message === 'Permission denied') {
+    return 'マイクの使用が許可されていません。ブラウザでマイクを許可してから、もう一度会議を始めてください。';
+  }
+  if (name === 'NotFoundError' || name === 'NotSupportedError') {
+    return 'マイクを使えません。マイクがつながっているか確認してから、もう一度会議を始めてください。';
+  }
+  return message;
+}
+
 async function startMeeting() {
   clearInterval(state.briefTimer);
   setPhase('connecting', '接続中');
+  let micStream = null;
   try {
     state.engine ||= createEngine();
-    await state.engine.ctx.resume();
+    // クリックの直後にマイクを頼む。接続を待ってからだと、ブラウザが許可を拒むことがある。
+    const resume = state.engine.ctx.resume();
+    const micRequest = navigator.mediaDevices.getUserMedia({ audio: MIC_AUDIO });
+    await resume;
+    micStream = await micRequest;
     const r = await api(`/api/session/${state.sessionId}/token`, { voiceMode: state.voiceMode });
 
     state.transcript = [];
@@ -313,6 +328,7 @@ async function startMeeting() {
       onError: (e) => toast(`読み上げに失敗しました: ${e.message}`),
     });
 
+    const { GoogleGenAI, Modality } = await import('@google/genai');
     const ai = new GoogleGenAI({ apiKey: r.token, httpOptions: { apiVersion: r.apiVersion } });
     state.live = await ai.live.connect({
       model: r.model,
@@ -328,7 +344,8 @@ async function startMeeting() {
         },
       },
     });
-    state.stopMic = await startMic(state.engine, onMicChunk);
+    state.stopMic = await startMic(state.engine, onMicChunk, micStream);
+    micStream = null;
     setPhase('meeting', '会議中');
     cue('[Facilitator: The user has read the meeting pack. The meeting starts now. Open the meeting.]');
 
@@ -352,7 +369,8 @@ async function startMeeting() {
     }, 250);
   } catch (e) {
     console.error(e);
-    toast(e.message || String(e), 8000);
+    micStream?.getTracks().forEach((track) => track.stop());
+    toast(meetingError(e), 8000);
     teardown();
     setPhase('brief', '資料を読む時間');
   }
