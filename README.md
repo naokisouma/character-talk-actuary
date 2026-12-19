@@ -1,6 +1,11 @@
 # Actuarial English Gym
 
-https://prompt-oasis-0zcbjkn.tmp.now
+英語の会議練習アプリです。
+
+## 関連リンク
+
+- リポジトリ: https://github.com/naokisouma/character-talk-actuary
+- 本番: https://character-talk-actuary-naoki-soma-s-projects.vercel.app
 
 Vercel の Production（master）で公開しています。
 
@@ -11,4 +16,4 @@ npm install
 npm run dev
 ```
 
-ブラウザで http://localhost:5173 を開く。
+ブラウザで http://localhost:5173 を開きます。
